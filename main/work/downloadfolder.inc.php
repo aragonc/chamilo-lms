@@ -13,6 +13,8 @@ require_once __DIR__.'/../inc/global.inc.php';
 api_protect_course_script(true);
 
 $workId = isset($_GET['id']) ? (int) $_GET['id'] : 0;
+// name_mode=original: keep the file name as uploaded by the student (no date/username prefix).
+$useOriginalName = isset($_GET['name_mode']) && 'original' === $_GET['name_mode'];
 
 $current_course_tool = TOOL_STUDENTPUBLICATION;
 $_course = api_get_course_info();
@@ -142,6 +144,18 @@ if (api_is_allowed_to_edit() || api_is_coach()) {
 }
 $query = Database::query($sql);
 
+// Names already used inside the zip (only for name_mode=original).
+$usedNames = [];
+$originalZip = null;
+if ($useOriginalName) {
+    // ZipArchive marks non-ASCII names as UTF-8, so accents/ñ in the original names are kept
+    // correctly when the zip is opened (PclZip does not set that flag).
+    $originalZip = new ZipArchive();
+    if (true !== $originalZip->open($temp_zip_file, ZipArchive::CREATE | ZipArchive::OVERWRITE)) {
+        api_not_allowed(true);
+    }
+}
+
 //add tem to the zip file
 while ($not_deleted_file = Database::fetch_assoc($query)) {
     $userInfo = api_get_user_info($not_deleted_file['insert_user_id']);
@@ -154,15 +168,34 @@ while ($not_deleted_file = Database::fetch_assoc($query)) {
             $title = $not_deleted_file['filename'];
         }
     }
+    $sourceFile = $sys_course_path.$_course['path'].'/'.$not_deleted_file['url'];
+    $fileExists = !empty($not_deleted_file['url']) && file_exists($sourceFile);
+
+    if ($useOriginalName) {
+        // Keep the name the student used when uploading (e.g. EF_Apellidos_Nombres.pdf).
+        $filename = work_sanitize_original_zip_name(
+            !empty($not_deleted_file['filename']) ? $not_deleted_file['filename'] : $not_deleted_file['title']
+        );
+        if (!$fileExists) {
+            $filename .= '.html';
+        }
+        $filename = work_unique_zip_name($filename, $usedNames);
+        if ($fileExists) {
+            $originalZip->addFile($sourceFile, $filename);
+        } else {
+            $originalZip->addFromString($filename, (string) $not_deleted_file['description']);
+        }
+        $files[] = $filename;
+        continue;
+    }
+
     $filename = $insert_date.'_'.$userInfo['username'].'_'.$title;
     $filename = api_replace_dangerous_char($filename);
     // File exists
-    if (file_exists($sys_course_path.$_course['path'].'/'.$not_deleted_file['url']) &&
-        !empty($not_deleted_file['url'])
-    ) {
+    if ($fileExists) {
         $files[basename($not_deleted_file['url'])] = $filename;
         $addStatus = $zip_folder->add(
-            $sys_course_path.$_course['path'].'/'.$not_deleted_file['url'],
+            $sourceFile,
             PCLZIP_OPT_REMOVE_PATH,
             $sys_course_path.$_course['path'].'/work',
             PCLZIP_CB_PRE_ADD,
@@ -185,6 +218,10 @@ while ($not_deleted_file = Database::fetch_assoc($query)) {
     }
 }
 
+if (null !== $originalZip) {
+    $originalZip->close();
+}
+
 if (!empty($files)) {
     $fileName = api_replace_dangerous_char($work_data['title']);
     // Logging
@@ -203,6 +240,56 @@ if (!empty($files)) {
 }
 
 /* Extra function (only used here) */
+
+/**
+ * Cleans an uploaded file name so it can be stored inside the zip keeping it as close
+ * as possible to the original (accents and spaces are kept, paths are removed).
+ *
+ * @param string $name
+ *
+ * @return string
+ */
+function work_sanitize_original_zip_name($name)
+{
+    $name = str_replace('\\', '/', (string) $name);
+    // Not basename(): it is locale dependent and may cut multibyte chars.
+    $pos = strrpos($name, '/');
+    if (false !== $pos) {
+        $name = substr($name, $pos + 1);
+    }
+    // Remove control chars and characters not allowed in file names on Windows.
+    $name = preg_replace('/[\x00-\x1F\x7F<>:"\/\\\\|?*]/u', '_', $name);
+    $name = trim($name, " .\t");
+    if ('' === $name) {
+        $name = 'file';
+    }
+
+    return $name;
+}
+
+/**
+ * Returns a file name not yet used in the zip, adding _2, _3... before the extension.
+ *
+ * @param string $name
+ * @param array  $usedNames
+ *
+ * @return string
+ */
+function work_unique_zip_name($name, array &$usedNames)
+{
+    $candidate = $name;
+    $info = pathinfo($name);
+    $base = isset($info['filename']) ? $info['filename'] : $name;
+    $ext = isset($info['extension']) && '' !== $info['extension'] ? '.'.$info['extension'] : '';
+    $i = 2;
+    while (isset($usedNames[api_strtolower($candidate)])) {
+        $candidate = $base.'_'.$i.$ext;
+        $i++;
+    }
+    $usedNames[api_strtolower($candidate)] = true;
+
+    return $candidate;
+}
 function my_pre_add_callback($p_event, &$p_header)
 {
     global $files;

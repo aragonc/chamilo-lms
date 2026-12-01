@@ -1776,6 +1776,10 @@ function getWorkListTeacher(
                     Display::return_icon('save_pack.png', get_lang('Save')),
                     api_get_path(WEB_CODE_PATH)."work/downloadfolder.inc.php?id=$workId&".api_get_cidreq()
                 );
+                $downloadLink .= Display::url(
+                    Display::return_icon('save.png', get_lang('DownloadTasksPackageOriginalName')),
+                    api_get_path(WEB_CODE_PATH)."work/downloadfolder.inc.php?id=$workId&name_mode=original&".api_get_cidreq()
+                );
             } else {
                 $downloadLink = Display::url(
                     Display::return_icon('save_pack_na.png', get_lang('Save')),
@@ -2247,6 +2251,12 @@ function get_work_user_list(
             [],
             ICON_SIZE_SMALL
         );
+        $saveOriginalIcon = Display::return_icon(
+            'save_pack.png',
+            get_lang('DownloadWithOriginalName'),
+            [],
+            ICON_SIZE_SMALL
+        );
 
         $correctionIcon = Display::return_icon(
             'check-circle.png',
@@ -2355,6 +2365,10 @@ function get_work_user_list(
                 // If URL is present then there's a file to download keep BC.
                 if ($work['contains_file'] || !empty($work['url'])) {
                     $linkToDownload = '<a href="'.$url.'download.php?id='.$item_id.'&'.$cidReq.'">'.$saveIcon.'</a> ';
+                    if ($is_allowed_to_edit) {
+                        $linkToDownload .= '<a href="'.$url.'download.php?id='.$item_id.'&'.$cidReq.'&original_name=1">'.
+                            $saveOriginalIcon.'</a> ';
+                    }
                 }
 
                 $feedback = '';
@@ -5971,14 +5985,15 @@ function getWorkUserListData(
  *
  * @return bool
  */
-function downloadFile($id, $course_info, $isCorrection)
+function downloadFile($id, $course_info, $isCorrection, $originalName = false)
 {
     return getFile(
         $id,
         $course_info,
         true,
         $isCorrection,
-        api_is_course_admin() || api_is_coach()
+        api_is_course_admin() || api_is_coach(),
+        $originalName
     );
 }
 
@@ -5991,9 +6006,15 @@ function downloadFile($id, $course_info, $isCorrection)
  *
  * @return bool
  */
-function getFile($id, $course_info, $download = true, $isCorrection = false, $forceAccessForCourseAdmins = false)
-{
-    $file = getFileContents($id, $course_info, 0, $isCorrection, $forceAccessForCourseAdmins);
+function getFile(
+    $id,
+    $course_info,
+    $download = true,
+    $isCorrection = false,
+    $forceAccessForCourseAdmins = false,
+    $originalName = false
+) {
+    $file = getFileContents($id, $course_info, 0, $isCorrection, $forceAccessForCourseAdmins, $originalName);
     if (!empty($file) && is_array($file)) {
         return DocumentManager::file_send_for_download(
             $file['path'],
@@ -6016,8 +6037,14 @@ function getFile($id, $course_info, $download = true, $isCorrection = false, $fo
  *
  * @return array|bool
  */
-function getFileContents($id, $courseInfo, $sessionId = 0, $correction = false, $forceAccessForCourseAdmins = false)
-{
+function getFileContents(
+    $id,
+    $courseInfo,
+    $sessionId = 0,
+    $correction = false,
+    $forceAccessForCourseAdmins = false,
+    $originalName = false
+) {
     $id = (int) $id;
     if (empty($courseInfo) || empty($id)) {
         return false;
@@ -6115,9 +6142,12 @@ function getFileContents($id, $courseInfo, $sessionId = 0, $correction = false, 
                     $title = $row['filename'];
                 }
 
-                $title = str_replace(' ', '_', $title);
+                if (!$originalName) {
+                    $title = str_replace(' ', '_', $title);
+                }
 
-                if ($correction == false) {
+                // $originalName: keep the name as uploaded (e.g. EF_Apellidos_Nombres.pdf), no date/username prefix.
+                if ($correction == false && !$originalName) {
                     $userInfo = api_get_user_info($row['user_id']);
                     if ($userInfo) {
                         $date = api_get_local_time($row['sent_date']);

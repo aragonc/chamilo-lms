@@ -9153,4 +9153,6 @@ $SchoolGuardian = "Apoderado";
 $SchoolSecretary = "Secretaria";
 $SchoolAuxiliary = "Auxiliar";
 $SchoolDirector = "Director(a)";
+$DownloadTasksPackageOriginalName = "Descargar tareas con nombre original";
+$DownloadWithOriginalName = "Descargar con nombre original";
 ?>

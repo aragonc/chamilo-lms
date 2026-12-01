@@ -9128,4 +9128,6 @@ $SchoolGuardian = "Guardian";
 $SchoolSecretary = "Secretary";
 $SchoolAuxiliary = "Auxiliary";
 $SchoolDirector = "Director";
+$DownloadTasksPackageOriginalName = "Download assignments package with original names";
+$DownloadWithOriginalName = "Download with original name";
 ?>

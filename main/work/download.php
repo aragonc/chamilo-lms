@@ -26,7 +26,9 @@ if (empty($courseInfo) || empty($id)) {
 }
 
 $correction = isset($_REQUEST['correction']) ? true : false;
-$result = downloadFile($id, $courseInfo, $correction);
+// original_name=1: download with the name used when uploading, without the date/username prefix.
+$originalName = !empty($_REQUEST['original_name']);
+$result = downloadFile($id, $courseInfo, $correction, $originalName);
 if ($result === false) {
     api_not_allowed(true);
 }
