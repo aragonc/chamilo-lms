@@ -528,18 +528,29 @@ switch ($action) {
         $question_id = isset($_REQUEST['question_id']) ? (int) $_REQUEST['question_id'] : null;
         $question_list = Session::read('questionList');
 
-        // If exercise or question is not set then exit.
-        if (empty($question_list) || empty($objExercise)) {
-            echo json_encode(['error' => true]);
-            if ($debug) {
-                if (empty($question_list)) {
-                    error_log("question_list is empty");
+        // Getting information of the current exercise.
+        $exercise_stat_info = (new Exercise($course_id))->get_stat_track_exercise_info_by_exe_id($exeId);
+
+        // With several tabs open, the session can hold another exercise or none (it is cleaned when
+        // the other one ends). Then use the exercise and the questions of the attempt, only if it is
+        // still in progress and belongs to the user, without touching the session.
+        $isAttemptInSession = !empty($question_list) && !empty($objExercise) &&
+            (empty($exercise_stat_info) || (int) $objExercise->iid === (int) $exercise_stat_info['exe_exo_id']);
+        if (!$isAttemptInSession) {
+            $objExercise = new Exercise($course_id);
+            if (empty($exercise_stat_info) ||
+                'incomplete' !== $exercise_stat_info['status'] ||
+                (int) $exercise_stat_info['exe_user_id'] !== (int) $currentUserId ||
+                empty($exercise_stat_info['data_tracking']) ||
+                !$objExercise->read($exercise_stat_info['exe_exo_id'])
+            ) {
+                echo json_encode(['error' => true]);
+                if ($debug) {
+                    error_log("The exercise of the attempt $exeId is not in session and can't be loaded");
                 }
-                if (empty($objExercise)) {
-                    error_log("objExercise is empty");
-                }
+                exit;
             }
-            exit;
+            $question_list = explode(',', $exercise_stat_info['data_tracking']);
         }
 
         if (WhispeakAuthPlugin::questionRequireAuthentify($question_id)) {
@@ -554,8 +565,6 @@ switch ($action) {
             ChamiloSession::erase(WhispeakAuthPlugin::SESSION_QUIZ_QUESTION);
         }
 
-        // Getting information of the current exercise.
-        $exercise_stat_info = $objExercise->get_stat_track_exercise_info_by_exe_id($exeId);
         $exercise_id = $exercise_stat_info['exe_exo_id'];
         $attemptList = [];
         // First time here we create an attempt (getting the exe_id).
@@ -577,7 +586,9 @@ switch ($action) {
             exit;
         }
 
-        Session::write('exe_id', $exeId);
+        if ($isAttemptInSession) {
+            Session::write('exe_id', $exeId);
+        }
 
         // Updating Reminder algorithm.
         if ($objExercise->type == ONE_PER_PAGE) {

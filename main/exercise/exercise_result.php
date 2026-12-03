@@ -31,21 +31,25 @@ if (empty($objExercise)) {
 }
 
 $exeId = isset($_REQUEST['exe_id']) ? (int) $_REQUEST['exe_id'] : 0;
-if (empty($objExercise)) {
+$exercise_stat_info = (new Exercise())->get_stat_track_exercise_info_by_exe_id($exeId);
+
+// El intento debe existir y ser del usuario actual
+if (empty($exercise_stat_info) || (int) $exercise_stat_info['exe_user_id'] !== (int) api_get_user_id()) {
+    api_not_allowed(true);
+}
+
+// El ejercicio en sesión puede ser otro (varias pestañas, botón atrás): manda el del intento
+$isExerciseInSession = !empty($objExercise) &&
+    (int) $objExercise->iid === (int) $exercise_stat_info['exe_exo_id'];
+$isOtherExerciseInSession = !empty($objExercise) && !$isExerciseInSession;
+if (!$isExerciseInSession) {
     $objExercise = new Exercise();
-    $exercise_stat_info = $objExercise->get_stat_track_exercise_info_by_exe_id($exeId);
+    $objExercise->read($exercise_stat_info['exe_exo_id']);
 
-    if (!empty($exercise_stat_info) && isset($exercise_stat_info['exe_exo_id'])) {
-        // AGREGAR ESTA LÍNEA: Cargar el ejercicio por su ID
-        $objExercise->read($exercise_stat_info['exe_exo_id']);
-
-        // Si aún no se pudo cargar, redirigir
-        if (empty($objExercise->iid)) {
-            header('Location: overview.php?exerciseId='.$exercise_stat_info['exe_exo_id'].'&'.api_get_cidreq());
-            exit;
-        }
-    } else {
-        api_not_allowed(true);
+    // Si aún no se pudo cargar, redirigir
+    if (empty($objExercise->iid)) {
+        header('Location: overview.php?exerciseId='.$exercise_stat_info['exe_exo_id'].'&'.api_get_cidreq());
+        exit;
     }
 }
 
@@ -121,7 +125,8 @@ if (api_is_course_admin() && !in_array($origin, ['learnpath', 'embeddable', 'ifr
         ]
     );
 }
-$exercise_stat_info = $objExercise->get_stat_track_exercise_info_by_exe_id($exeId);
+// Un intento ya terminado solo se muestra: no se vuelve a guardar ni a notificar
+$saveResults = 'incomplete' === $exercise_stat_info['status'];
 $learnpath_id = isset($exercise_stat_info['orig_lp_id']) ? $exercise_stat_info['orig_lp_id'] : 0;
 $learnpath_item_id = isset($exercise_stat_info['orig_lp_item_id']) ? $exercise_stat_info['orig_lp_item_id'] : 0;
 $learnpath_item_view_id = isset($exercise_stat_info['orig_lp_item_view_id'])
@@ -198,7 +203,9 @@ if ($objExercise->selectAttempts() > 0) {
         $template->display_one_col_template();
         exit;
     } else {
-        $attempt_count++;
+        if ($saveResults) {
+            $attempt_count++;
+        }
         $remainingAttempts = $objExercise->selectAttempts() - $attempt_count;
         if ($remainingAttempts) {
             $attemptMessage = sprintf(get_lang('RemainingXAttempts'), $remainingAttempts);
@@ -218,12 +225,11 @@ $max_score = $objExercise->get_max_score();
 
 if ('embeddable' === $origin) {
     $pageTop .= showEmbeddableFinishButton();
-} else {
+} elseif ($saveResults) {
     Display::addFlash(
         Display::return_message(get_lang('Saved'), 'normal', false)
     );
 }
-$saveResults = true;
 $feedbackType = $objExercise->getFeedbackType();
 
 ob_start();
@@ -268,19 +274,21 @@ if (!empty($learnpath_id) && $saveResults) {
     Exercise::saveExerciseInLp($learnpath_item_id, $exeId);
 }
 
-ExerciseLib::sendNotification(
-    api_get_user_id(),
-    $objExercise,
-    $exercise_stat_info,
-    $courseInfo,
-    $attempt_count++,
-    $stats,
-    $statsTeacher
-);
+if ($saveResults) {
+    ExerciseLib::sendNotification(
+        api_get_user_id(),
+        $objExercise,
+        $exercise_stat_info,
+        $courseInfo,
+        $attempt_count++,
+        $stats,
+        $statsTeacher
+    );
 
-$hookQuizEnd = HookQuizEnd::create();
-$hookQuizEnd->setEventData(['exe_id' => $exeId]);
-$hookQuizEnd->notifyQuizEnd();
+    $hookQuizEnd = HookQuizEnd::create();
+    $hookQuizEnd->setEventData(['exe_id' => $exeId]);
+    $hookQuizEnd->notifyQuizEnd();
+}
 
 $advancedCourseMessage = RemedialCoursePlugin::create()->getAdvancedCourseList(
     $objExercise,
@@ -310,11 +318,13 @@ if (null != $remedialMessage) {
     );
 }
 // Unset session for clock time
-ExerciseLib::exercise_time_control_delete(
-    $objExercise->iid,
-    $learnpath_id,
-    $learnpath_item_id
-);
+if ($saveResults) {
+    ExerciseLib::exercise_time_control_delete(
+        $objExercise->iid,
+        $learnpath_id,
+        $learnpath_item_id
+    );
+}
 
 if (!empty($objExercise) && is_object($objExercise)) {
     $isFinalExercise = $objExercise->getIsFinalExercise();
@@ -343,13 +353,13 @@ if (!in_array($origin, ['learnpath', 'embeddable', 'mobileapp', 'iframe'])) {
     $pageBottom .= '</div>';
 
 
-    if (api_is_allowed_to_session_edit()) {
+    if (api_is_allowed_to_session_edit() && !$isOtherExerciseInSession) {
         Exercise::cleanSessionVariables();
     }
 
     $showFooter = true;
 } elseif (in_array($origin, ['embeddable', 'mobileapp', 'iframe'])) {
-    if (api_is_allowed_to_session_edit()) {
+    if (api_is_allowed_to_session_edit() && !$isOtherExerciseInSession) {
         Exercise::cleanSessionVariables();
     }
     Session::write('attempt_remaining', $remainingMessage);
@@ -361,7 +371,7 @@ if (!in_array($origin, ['learnpath', 'embeddable', 'mobileapp', 'iframe'])) {
         .'&fb_type='.$objExercise->getFeedbackType().'#atoc_'.$learnpath_item_id;
     $href = 'fullscreen' === $lp_mode ? ' window.opener.location.href="'.$url.'" ' : ' top.location.href="'.$url.'"';
 
-    if (api_is_allowed_to_session_edit()) {
+    if (api_is_allowed_to_session_edit() && !$isOtherExerciseInSession) {
         Exercise::cleanSessionVariables();
     }
     Session::write('attempt_remaining', $remainingMessage);

@@ -488,7 +488,6 @@ class Event
         if (empty($endDate)) {
             $endDate = api_get_utc_datetime();
         }
-        $exoId = (int) $exoId;
         $sessionId = (int) $sessionId;
         $learnpathId = (int) $learnpathId;
         $learnpathItemId = (int) $learnpathItemId;
@@ -500,8 +499,10 @@ class Event
         $questions = implode(',', $questionsList);
         $userIp = Database::escape_string(api_get_real_ip());
 
+        // exe_exo_id is set when the attempt is created and must never change here:
+        // $exoId comes from the exercise in the PHP session, which can be another one
+        // if the user has several exercises open.
         $sql = "UPDATE $table SET
-               exe_exo_id = $exoId,
                exe_result = '$score',
                exe_weighting = '$weighting',
                session_id = $sessionId,
