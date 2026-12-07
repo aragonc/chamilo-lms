@@ -4119,30 +4119,7 @@ function api_not_allowed(
             api_set_firstpage_parameter($courseCode);
         }
 
-        if ('true' === api_get_plugin_setting('school', 'tool_enable')) {
-            $currentUrl = $_SERVER['REQUEST_URI'];
-            $_SESSION['school_plugin_redirect'] = $currentUrl;
-            $loginUrl = api_get_path(WEB_PATH).'login';
-
-            echo '<!DOCTYPE html>
-            <html>
-            <head>
-                <meta charset="UTF-8">
-                <meta http-equiv="refresh" content="0;url='.htmlspecialchars($loginUrl, ENT_QUOTES, 'UTF-8').'">
-                <script type="text/javascript">
-                    if (window.top !== window.self) {
-                        window.top.location.href = "'.htmlspecialchars($loginUrl, ENT_QUOTES, 'UTF-8').'";
-                    } else {
-                        window.location.href = "'.htmlspecialchars($loginUrl, ENT_QUOTES, 'UTF-8').'";
-                    }
-                </script>
-            </head>
-            <body>
-                <p>Sesion expirada. Redirigiendo...</p>
-            </body>
-            </html>';
-            exit;
-        }
+        api_school_redirect_to_login();
 
         // If the user has no user ID, then his session has expired
         $form = api_get_not_allowed_login_form();
@@ -4198,6 +4175,7 @@ function api_not_allowed(
     $courseId = api_get_course_int_id();
     if (!empty($courseId)) {
         api_set_firstpage_parameter(api_get_course_id());
+        api_school_redirect_to_login();
         $tpl->setLoginBodyClass();
 
         // see same text in auth/gotocourse.php and main_api.lib.php function api_not_allowed (bellow)
@@ -4244,6 +4222,7 @@ function api_not_allowed(
         }
 
         if (api_is_anonymous()) {
+            api_school_redirect_to_login();
             $form = api_get_not_allowed_login_form();
             $msg .= PHP_EOL.$loginTopRegionContent;
             $msg .= '<div class="well">';
@@ -4255,6 +4234,48 @@ function api_not_allowed(
 
     $tpl->assign('content', $msg);
     $tpl->display_one_col_template();
+    exit;
+}
+
+/**
+ * When the School plugin is enabled, send anonymous users (e.g. expired session)
+ * to the custom login page (/login) instead of the default Chamilo login form.
+ * After a successful login the School plugin sends them back to $redirectUrl.
+ *
+ * @param string|null $redirectUrl URL to return to after login (defaults to the current URL)
+ */
+function api_school_redirect_to_login($redirectUrl = null)
+{
+    if ('true' !== api_get_plugin_setting('school', 'tool_enable')) {
+        return;
+    }
+
+    if (null === $redirectUrl) {
+        $redirectUrl = isset($_SERVER['REQUEST_URI']) ? $_SERVER['REQUEST_URI'] : '';
+    }
+    if (!empty($redirectUrl)) {
+        $_SESSION['school_plugin_redirect'] = $redirectUrl;
+    }
+
+    $loginUrl = htmlspecialchars(api_get_path(WEB_PATH).'login', ENT_QUOTES, 'UTF-8');
+
+    echo '<!DOCTYPE html>
+    <html>
+    <head>
+        <meta charset="UTF-8">
+        <meta http-equiv="refresh" content="0;url='.$loginUrl.'">
+        <script type="text/javascript">
+            if (window.top !== window.self) {
+                window.top.location.href = "'.$loginUrl.'";
+            } else {
+                window.location.href = "'.$loginUrl.'";
+            }
+        </script>
+    </head>
+    <body>
+        <p>Sesión expirada. Redirigiendo...</p>
+    </body>
+    </html>';
     exit;
 }
 

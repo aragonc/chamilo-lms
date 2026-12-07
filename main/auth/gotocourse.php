@@ -18,6 +18,13 @@ if (isset($_GET['firstpage'])) {
 
     api_set_firstpage_parameter($firstpage);
 
+    // School plugin: use the custom login page instead of the default form
+    if (!empty($tab_course_info['course_public_url'])) {
+        api_school_redirect_to_login($tab_course_info['course_public_url']);
+    } else {
+        api_school_redirect_to_login();
+    }
+
     $tpl = new Template(null, 1, 1);
 
     $action = api_get_self().'?'.Security::remove_XSS($_SERVER['QUERY_STRING']);
