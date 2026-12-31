@@ -69,6 +69,8 @@ $sql = "SELECT
             u.official_code	AS OfficialCode,
             u.phone		AS Phone,
             u.registration_date AS RegistrationDate";
+// Only the session export has a session subscription date.
+$includeSessionDate = false;
 if (strlen($course_code) > 0) {
     $sql .= "   FROM $userTable u
                 INNER JOIN $course_user_table cu
@@ -92,7 +94,10 @@ if (strlen($course_code) > 0) {
                 ORDER BY lastname,firstname";
     $filename = 'export_users_'.$courseSessionCode.'_'.$sessionInfo['name'].'_'.api_get_local_time();
 } elseif ($sessionId > 0) {
-    $sql .= "   FROM $userTable u
+    $includeSessionDate = true;
+    $sql .= ",
+            su.registered_at AS SessionRegistrationDate
+                FROM $userTable u
                 INNER JOIN $session_user_table su
                 ON (u.id = su.user_id)
                 $extraUrlJoin
@@ -152,10 +157,19 @@ if ($export['addcsvheader'] == '1' && $export['file_type'] === 'csv') {
     foreach ($extra_fields as $extra) {
         $data[0][] = $extra[1];
     }
+
+    if ($includeSessionDate) {
+        $data[0][] = 'SessionRegistrationDate';
+    }
 }
 
 $res = Database::query($sql);
 while ($user = Database::fetch_array($res, 'ASSOC')) {
+    if ($includeSessionDate) {
+        // Removed here and added back after the extra fields, to match the header order.
+        $sessionDate = $user['SessionRegistrationDate'];
+        unset($user['SessionRegistrationDate']);
+    }
     $studentData = UserManager::get_extra_user_data(
         $user['UserId'],
         true,
@@ -168,6 +182,10 @@ while ($user = Database::fetch_array($res, 'ASSOC')) {
         } else {
             $user[$key] = $value;
         }
+    }
+    if ($includeSessionDate) {
+        // Stored in UTC: show local time, or empty if there is no date.
+        $user['SessionRegistrationDate'] = (string) api_get_local_time($sessionDate, null, null, true);
     }
     $data[] = $user;
 }
